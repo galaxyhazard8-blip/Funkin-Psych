@@ -1,0 +1,72 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Ambil source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Pasang Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.7
+
+      - name: Pasang Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Pasang Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-33 platforms;android-34 build-tools;33.0.2 build-tools;34.0.0"
+
+      - name: Pasang Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r21e
+
+      - name: Pasang library Haxe
+        run: |
+          haxelib setup ~/haxelib
+          haxelib install hmm --quiet
+          # hmm.json bisa ada di root atau di folder lain (misal setup/)
+          HMM=$(find . -name hmm.json -not -path "./export/*" -not -path "./.haxelib/*" | head -n 1)
+          if [ -z "$HMM" ]; then
+            echo "ERROR: hmm.json nggak ketemu di repo ini."
+            ls -R setup 2>/dev/null | head -50
+            exit 1
+          fi
+          echo "Pakai $HMM"
+          if [ "$HMM" != "./hmm.json" ]; then cp "$HMM" ./hmm.json; fi
+          haxelib run hmm install
+          haxelib list
+
+      - name: Setting Lime untuk Android
+        run: |
+          haxelib run lime setup -alias -y
+          haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
+          haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
+          haxelib run lime config JAVA_HOME "$JAVA_HOME"
+          haxelib run lime config ANDROID_SETUP true
+
+      - name: Build APK
+        run: haxelib run lime build android -final
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PsychEngine-Android
+          path: export/release/android/bin/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
